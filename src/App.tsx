@@ -1,63 +1,29 @@
 import { useEffect, useState } from "react";
-
-type ConnectionStatus = "disconnected" | "connecting" | "connected";
-
-type ObdPid = {
-  id: string;
-  label: string;
-  value: number;
-  unit: string;
-  min: number;
-  max: number;
-};
-
-type DtcCode = {
-  code: string;
-  description: string;
-  severity: "low" | "medium" | "high";
-  status: "active" | "pending" | "stored";
-};
-
-const initialLiveData: ObdPid[] = [
-  { id: "rpm", label: "Engine RPM", value: 735, unit: "RPM", min: 0, max: 7000 },
-  { id: "coolant", label: "Coolant Temp", value: 196, unit: "°F", min: 100, max: 260 },
-  { id: "fuelTrim", label: "Short Term Fuel Trim", value: 4.7, unit: "%", min: -25, max: 25 },
-  { id: "voltage", label: "Battery Voltage", value: 14.1, unit: "V", min: 10, max: 16 },
-  { id: "speed", label: "Vehicle Speed", value: 0, unit: "MPH", min: 0, max: 160 },
-  { id: "maf", label: "MAF Sensor", value: 3.8, unit: "g/s", min: 0, max: 200 },
-];
-
-const initialDtcCodes: DtcCode[] = [
-  {
-    code: "P0171",
-    description: "System Too Lean Bank 1",
-    severity: "medium",
-    status: "active",
-  },
-  {
-    code: "P0302",
-    description: "Cylinder 2 Misfire Detected",
-    severity: "high",
-    status: "pending",
-  },
-  {
-    code: "P0456",
-    description: "EVAP System Small Leak Detected",
-    severity: "low",
-    status: "stored",
-  },
-];
+import Header from "./components/Header";
+import VehicleSummary from "./components/VehicleSummary";
+import LiveDataGrid from "./components/LiveDataGrid";
+import DtcList from "./components/DtcList";
+import ReadinessMonitors from "./components/ReadinessMonitors";
+import FreezeFramePanel from "./components/FreezeFramePanel";
+import MechanicInsights from "./components/MechanicInsights";
+import SessionHistory from "./components/SessionHistory";
+import ScanProgress from "./components/ScanProgress";
+import { mockVehicleData, mockDiagnosticSessions } from "./data/mockVehicleData";
+import type { VehicleSnapshot, LivePid, TroubleCode, ConnectionStatus, ScanStepType } from "./types/obd";
 
 function App() {
-  const [connectionStatus, setConnectionStatus] =
-    useState<ConnectionStatus>("disconnected");
-
-  const [liveData, setLiveData] = useState<ObdPid[]>(initialLiveData);
-  const [dtcCodes, setDtcCodes] = useState<DtcCode[]>(initialDtcCodes);
-  const [question, setQuestion] = useState("");
-  const [aiResponse, setAiResponse] = useState(
-    "Ask me about current codes, live data, or diagnostic direction."
+  const [vehicleData] = useState<VehicleSnapshot>(mockVehicleData);
+  const [liveData, setLiveData] = useState<LivePid[]>(vehicleData.liveData);
+  const [dtcCodes, setDtcCodes] = useState<TroubleCode[]>(vehicleData.dtcCodes);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
+    vehicleData.connectionStatus
   );
+
+  // Scan state
+  const [scanStep, setScanStep] = useState<ScanStepType>("idle");
+  const [scanProgress, setScanProgress] = useState(0);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanMessage, setScanMessage] = useState("Ready to scan");
 
   useEffect(() => {
     if (connectionStatus !== "connected") return;
@@ -92,31 +58,72 @@ function App() {
 
   function disconnectScanner() {
     setConnectionStatus("disconnected");
+    setScanStep("idle");
+    setIsScanning(false);
   }
 
-  function handleAskAi() {
-    if (!question.trim()) return;
+  function startScan() {
+    if (connectionStatus !== "connected") return;
 
-    const codes = dtcCodes.map((dtc) => dtc.code).join(", ") || "no codes";
-    const rpm = liveData.find((pid) => pid.id === "rpm")?.value;
-    const coolant = liveData.find((pid) => pid.id === "coolant")?.value;
+    setIsScanning(true);
+    setScanStep("reading_vin");
+    setScanProgress(0);
+    setScanMessage("Reading VIN...");
 
-    setAiResponse(
-      `Mock AI response: Current scan shows ${codes}. Engine RPM is ${rpm}, coolant temp is ${coolant}°F. A real AI layer could generate a test plan, likely causes, wiring checks, and repair verification steps.`
-    );
+    const scanSequence: Array<{
+      step: ScanStepType;
+      message: string;
+      delay: number;
+      progressEnd: number;
+    }> = [
+      { step: "reading_vin", message: "Reading VIN...", delay: 1500, progressEnd: 14 },
+      { step: "checking_dtcs", message: "Checking DTCs...", delay: 2000, progressEnd: 28 },
+      { step: "loading_live_data", message: "Loading Live Data...", delay: 2500, progressEnd: 42 },
+      { step: "checking_readiness", message: "Checking Readiness Monitors...", delay: 2000, progressEnd: 58 },
+      { step: "loading_freeze_frame", message: "Loading Freeze Frame...", delay: 1500, progressEnd: 72 },
+      { step: "generating_insights", message: "Generating Mechanic Insights...", delay: 2000, progressEnd: 88 },
+      { step: "complete", message: "Scan Complete!", delay: 1000, progressEnd: 100 },
+    ];
 
-    setQuestion("");
+    let delay = 0;
+    scanSequence.forEach((item, idx) => {
+      window.setTimeout(() => {
+        setScanStep(item.step);
+        setScanMessage(item.message);
+
+        // Animate progress bar smoothly
+        const startProgress = idx === 0 ? 0 : scanSequence[idx - 1].progressEnd;
+        const steps = 10;
+        const increment = (item.progressEnd - startProgress) / steps;
+
+        for (let i = 0; i <= steps; i++) {
+          window.setTimeout(() => {
+            setScanProgress(startProgress + increment * i);
+          }, (item.delay / steps) * i);
+        }
+
+        // Last step, mark scan complete
+        if (item.step === "complete") {
+          window.setTimeout(() => {
+            setIsScanning(false);
+          }, 500);
+        }
+      }, delay);
+
+      delay += item.delay;
+    });
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-synthpurple-950 text-slate-100">
       <div className="flex min-h-screen">
-        <aside className="hidden w-64 border-r border-slate-800 bg-slate-950 p-4 lg:block">
+        {/* Sidebar Navigation */}
+        <aside className="hidden w-64 border-r border-synthpurple-800 bg-synthpurple-950 p-4 lg:block">
           <h1 className="text-2xl font-bold text-white">
-            OBD<span className="text-blue-400">Forge</span>
+            OBD<span className="text-neon-pink drop-shadow-[0_0_10px_#FF10F0]">Forge</span>
           </h1>
 
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-synthpurple-400">
             Diagnostic dashboard
           </p>
 
@@ -125,7 +132,7 @@ function App() {
               (item) => (
                 <button
                   key={item}
-                  className="block w-full rounded-xl px-3 py-2 text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                  className="block w-full rounded-xl px-3 py-2 text-left text-sm text-slate-300 hover:bg-synthpurple-800 hover:text-white"
                 >
                   {item}
                 </button>
@@ -134,229 +141,54 @@ function App() {
           </nav>
         </aside>
 
+        {/* Main Content */}
         <main className="flex-1 p-4 lg:p-8">
-          <header className="mb-8">
-            <p className="text-sm font-medium uppercase tracking-[0.3em] text-blue-400">
-              Automotive Diagnostic Platform
-            </p>
-
-            <h1 className="mt-2 text-3xl font-bold text-white md:text-5xl">
-              OBD2 Live Scan Dashboard
-            </h1>
-
-            <p className="mt-3 max-w-3xl text-slate-400">
-              Mock OBD2 scan data today. Real adapter connection layer later.
-            </p>
-          </header>
+          <Header />
 
           <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+            {/* Left Column: Vehicle Summary and Live Data */}
             <div className="space-y-6">
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-                <div className="mb-4 flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-semibold uppercase tracking-wide text-blue-400">
-                      Active Vehicle
-                    </p>
+              <VehicleSummary
+                year={vehicleData.year}
+                make={vehicleData.make}
+                model={vehicleData.model}
+                engine={vehicleData.engine}
+                mileage={vehicleData.mileage}
+                vin={vehicleData.vin}
+                connectionStatus={connectionStatus}
+                isScanning={isScanning}
+                onConnect={connectMockScanner}
+                onDisconnect={disconnectScanner}
+                onStartScan={startScan}
+              />
 
-                    <h2 className="mt-2 text-2xl font-bold text-white">
-                      2017 Subaru Legacy
-                    </h2>
+              {isScanning && (
+                <ScanProgress
+                  currentStep={scanStep}
+                  progress={scanProgress}
+                  isScanning={isScanning}
+                  message={scanMessage}
+                />
+              )}
 
-                    <p className="mt-1 text-sm text-slate-400">
-                      2.5L H4 · VIN 4S3BNAA61H3000001
-                    </p>
-                  </div>
+              <LiveDataGrid liveData={liveData} />
 
-                  <span className="rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
-                    {connectionStatus}
-                  </span>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-slate-950 p-4">
-                    <p className="text-sm text-slate-400">Mileage</p>
-                    <p className="mt-1 text-xl font-semibold text-white">
-                      142,350 mi
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl bg-slate-950 p-4">
-                    <p className="text-sm text-slate-400">Scanner Mode</p>
-                    <p className="mt-1 text-xl font-semibold text-white">
-                      Mock OBD2
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-5 flex flex-wrap gap-3">
-                  <button
-                    onClick={connectMockScanner}
-                    className="rounded-xl bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-400"
-                  >
-                    Connect Mock Scanner
-                  </button>
-
-                  <button
-                    onClick={disconnectScanner}
-                    className="rounded-xl border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-300 hover:bg-slate-800"
-                  >
-                    Disconnect
-                  </button>
-                </div>
-              </section>
-
-              <section>
-                <h2 className="mb-4 text-xl font-bold text-white">Live Data</h2>
-
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {liveData.map((pid) => {
-                    const percentage =
-                      ((pid.value - pid.min) / (pid.max - pid.min)) * 100;
-
-                    return (
-                      <article
-                        key={pid.id}
-                        className="rounded-2xl border border-slate-800 bg-slate-900 p-4"
-                      >
-                        <h3 className="font-semibold text-white">
-                          {pid.label}
-                        </h3>
-
-                        <p className="mt-3 text-3xl font-bold text-white">
-                          {pid.value}
-                          <span className="ml-1 text-sm text-slate-400">
-                            {pid.unit}
-                          </span>
-                        </p>
-
-                        <div className="mt-4 h-3 overflow-hidden rounded-full bg-slate-800">
-                          <div
-                            className="h-full rounded-full bg-emerald-400"
-                            style={{ width: `${percentage}%` }}
-                          />
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
+              <ReadinessMonitors monitors={vehicleData.readinessMonitors} />
             </div>
 
+            {/* Right Column: DTCs, Insights, and Session History */}
             <div className="space-y-6">
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-                <div className="mb-4 flex items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-bold text-white">DTC Codes</h2>
-                    <p className="text-sm text-slate-400">
-                      Active, pending, and stored faults
-                    </p>
-                  </div>
+              <DtcList codes={dtcCodes} onClear={() => setDtcCodes([])} />
 
-                  <button
-                    onClick={() => setDtcCodes([])}
-                    className="rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800"
-                  >
-                    Clear
-                  </button>
-                </div>
+              <FreezeFramePanel freezeFrameData={vehicleData.freezeFrameData} />
 
-                <div className="space-y-3">
-                  {dtcCodes.length === 0 ? (
-                    <p className="rounded-xl bg-emerald-500/10 p-4 text-sm text-emerald-300">
-                      No DTCs stored.
-                    </p>
-                  ) : (
-                    dtcCodes.map((dtc) => (
-                      <article
-                        key={dtc.code}
-                        className="rounded-xl bg-slate-950 p-4"
-                      >
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-mono text-lg font-bold text-white">
-                            {dtc.code}
-                          </h3>
+              <MechanicInsights
+                dtcCodes={dtcCodes}
+                rpm={liveData.find((p) => p.id === "rpm")?.value}
+                coolantTemp={liveData.find((p) => p.id === "coolant")?.value}
+              />
 
-                          <span className="rounded-full bg-yellow-500/15 px-2 py-1 text-xs text-yellow-300">
-                            {dtc.severity}
-                          </span>
-                        </div>
-
-                        <p className="mt-2 text-sm text-slate-300">
-                          {dtc.description}
-                        </p>
-
-                        <p className="mt-2 text-xs uppercase text-slate-500">
-                          Status: {dtc.status}
-                        </p>
-                      </article>
-                    ))
-                  )}
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-                <h2 className="text-xl font-bold text-white">
-                  AI Diagnostic Assistant
-                </h2>
-
-                <p className="mt-2 rounded-xl bg-slate-950 p-4 text-sm leading-6 text-slate-300">
-                  {aiResponse}
-                </p>
-
-                <div className="mt-4 flex gap-2">
-                  <input
-                    value={question}
-                    onChange={(event) => setQuestion(event.target.value)}
-                    placeholder="Example: What should I test first for P0171?"
-                    className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-blue-400"
-                  />
-
-                  <button
-                    onClick={handleAskAi}
-                    className="rounded-xl bg-blue-500 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-400"
-                  >
-                    Ask
-                  </button>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-                <h2 className="mb-4 text-xl font-bold text-white">
-                  Session History
-                </h2>
-
-                <div className="space-y-3">
-                  <article className="rounded-xl bg-slate-950 p-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-white">
-                        2017 Subaru Legacy 2.5L
-                      </h3>
-                      <span className="text-xs text-slate-500">
-                        2026-05-24
-                      </span>
-                    </div>
-
-                    <p className="mt-2 text-sm text-slate-400">
-                      Lean condition and intermittent misfire detected.
-                    </p>
-                  </article>
-
-                  <article className="rounded-xl bg-slate-950 p-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-white">
-                        2013 BMW X5 3.5L
-                      </h3>
-                      <span className="text-xs text-slate-500">
-                        2026-05-18
-                      </span>
-                    </div>
-
-                    <p className="mt-2 text-sm text-slate-400">
-                      Cooling fan command test and voltage checks logged.
-                    </p>
-                  </article>
-                </div>
-              </section>
+              <SessionHistory sessions={mockDiagnosticSessions} />
             </div>
           </div>
         </main>
